@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -83,7 +84,8 @@ type keyComboInput struct {
 type typeTextInput struct {
 	controlRefInput
 	OperationID string `json:"operation_id" jsonschema:"Caller supplied UUID used for exactly-once operation lookup."`
-	Text        string `json:"text" jsonschema:"Printable US-layout text. Control characters are rejected."`
+	Text        string `json:"text" jsonschema:"Printable text that the layout can type. Control characters and dead-key characters are rejected."`
+	Layout      string `json:"layout,omitempty" jsonschema:"Keyboard layout active on the target host. Omit to use JETKVM_KEYBOARD_LAYOUT, else us."`
 }
 
 type pointerClickInput struct {
@@ -109,6 +111,7 @@ type actionInput struct {
 	DeltaY     int              `json:"delta_y,omitempty"`
 	Keys       []string         `json:"keys,omitempty"`
 	Text       string           `json:"text,omitempty"`
+	Layout     string           `json:"layout,omitempty" jsonschema:"Keyboard layout for a type action only. Omit to use JETKVM_KEYBOARD_LAYOUT, else us."`
 	DurationMS int64            `json:"duration_ms,omitempty"`
 }
 
@@ -192,14 +195,28 @@ func (s *Server) registerControlTools(server *mcp.Server) {
 	register(toolKeyCombo, stateChangingTool(toolKeyCombo, "Press a key chord", "Presses and releases one bounded key chord.", false), func() {
 		mcp.AddTool(server, stateChangingTool(toolKeyCombo, "Press a key chord", "Presses and releases one bounded key chord.", false), s.keyCombo)
 	})
-	register(toolTypeText, stateChangingTool(toolTypeText, "Type text", "Types fully prevalidated printable US-layout text.", false), func() {
-		mcp.AddTool(server, stateChangingTool(toolTypeText, "Type text", "Types fully prevalidated printable US-layout text.", false), s.typeText)
+	typeTextSchema, err := jsonschema.For[typeTextInput](nil)
+	if err != nil {
+		panic(fmt.Sprintf("infer %s input schema: %v", toolTypeText, err))
+	}
+	typeTextSchema.Properties["layout"].Enum = layoutEnum()
+	typeTextTool := stateChangingTool(toolTypeText, "Type text", "Types fully prevalidated printable text for the selected keyboard layout (us, it or it-mac).", false)
+	typeTextTool.InputSchema = typeTextSchema
+	register(toolTypeText, typeTextTool, func() {
+		mcp.AddTool(server, typeTextTool, s.typeText)
 	})
 	register(toolPointerClick, stateChangingTool(toolPointerClick, "Click an observed point", "Clicks coordinates bound to one fresh observation and generation.", false), func() {
 		mcp.AddTool(server, stateChangingTool(toolPointerClick, "Click an observed point", "Clicks coordinates bound to one fresh observation and generation.", false), s.pointerClick)
 	})
-	register(toolRunActions, stateChangingTool(toolRunActions, "Run input actions", "Runs a bounded deterministic computer-use action batch.", false), func() {
-		mcp.AddTool(server, stateChangingTool(toolRunActions, "Run input actions", "Runs a bounded deterministic computer-use action batch.", false), s.runActions)
+	runActionsSchema, err := jsonschema.For[runActionsInput](nil)
+	if err != nil {
+		panic(fmt.Sprintf("infer %s input schema: %v", toolRunActions, err))
+	}
+	runActionsSchema.Properties["actions"].Items.Properties["layout"].Enum = layoutEnum()
+	runActionsTool := stateChangingTool(toolRunActions, "Run input actions", "Runs a bounded deterministic computer-use action batch.", false)
+	runActionsTool.InputSchema = runActionsSchema
+	register(toolRunActions, runActionsTool, func() {
+		mcp.AddTool(server, runActionsTool, s.runActions)
 	})
 	register(toolGetPowerState, readOnlyTool(toolGetPowerState, "Get ATX power state", "Reads current ATX extension LEDs through the fenced control handle."), func() {
 		mcp.AddTool(server, readOnlyTool(toolGetPowerState, "Get ATX power state", "Reads current ATX extension LEDs through the fenced control handle."), s.getPowerState)
@@ -207,6 +224,15 @@ func (s *Server) registerControlTools(server *mcp.Server) {
 	register(toolPowerAction, stateChangingTool(toolPowerAction, "Perform ATX power action", "Performs one non-retryable ATX press, reset, or hold action.", true), func() {
 		mcp.AddTool(server, stateChangingTool(toolPowerAction, "Perform ATX power action", "Performs one non-retryable ATX press, reset, or hold action.", true), s.powerAction)
 	})
+}
+
+func layoutEnum() []any {
+	names := input.LayoutNames()
+	enum := make([]any, len(names))
+	for index, name := range names {
+		enum[index] = name
+	}
+	return enum
 }
 
 func stateChangingTool(name, title, description string, destructive bool) *mcp.Tool {
@@ -286,7 +312,11 @@ func (s *Server) keyCombo(ctx context.Context, req *mcp.CallToolRequest, in keyC
 }
 
 func (s *Server) typeText(ctx context.Context, req *mcp.CallToolRequest, in typeTextInput) (*mcp.CallToolResult, runActionsOutput, error) {
-	batch := input.Batch{Actions: []input.Action{{Type: input.ActionTypeText, Text: in.Text}}}
+	layout, err := input.EffectiveLayout(in.Layout, s.typeLayout)
+	if err != nil {
+		return nil, runActionsOutput{}, fmt.Errorf("invalid_argument: %w", err)
+	}
+	batch := input.Batch{Actions: []input.Action{{Type: input.ActionTypeText, Text: in.Text, Layout: layout}}}
 	return s.executePlannedActions(ctx, req, in.controlRefInput, in.OperationID, batch)
 }
 
@@ -303,7 +333,7 @@ func (s *Server) pointerClick(ctx context.Context, _ *mcp.CallToolRequest, in po
 }
 
 func (s *Server) runActions(ctx context.Context, req *mcp.CallToolRequest, in runActionsInput) (*mcp.CallToolResult, runActionsOutput, error) {
-	batch, err := inputBatch(in)
+	batch, err := inputBatch(in, s.typeLayout)
 	if err != nil {
 		return nil, runActionsOutput{}, err
 	}
@@ -332,7 +362,7 @@ func (s *Server) executePlannedActions(ctx context.Context, req *mcp.CallToolReq
 	if err != nil {
 		return nil, runActionsOutput{}, err
 	}
-	confirmedCtx, pending, err := s.confirmCall(ctx, req, claims, "Confirm input commit on device "+string(ref.DeviceID)+". The complete action batch is bound to this one-time confirmation.")
+	confirmedCtx, pending, err := s.confirmCall(ctx, req, claims, "Confirm input commit on device "+string(ref.DeviceID)+". The complete action batch is bound to this one-time confirmation."+typedLayoutNote(batch))
 	if pending != nil || err != nil {
 		return pending, runActionsOutput{}, err
 	}
@@ -473,7 +503,22 @@ func confirmationSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{}, AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}}
 }
 
-func inputBatch(in runActionsInput) (input.Batch, error) {
+// typedLayoutNote names the keyboard layouts of the type actions in a batch.
+func typedLayoutNote(batch input.Batch) string {
+	var layouts []string
+	for _, action := range batch.Actions {
+		if layout := input.DisplayLayout(action.Layout); action.Type == input.ActionTypeText && !slices.Contains(layouts, layout) {
+			layouts = append(layouts, layout)
+		}
+	}
+	if len(layouts) == 0 {
+		return ""
+	}
+	slices.Sort(layouts)
+	return " Typed text uses keyboard layout: " + strings.Join(layouts, ", ") + "."
+}
+
+func inputBatch(in runActionsInput, defaultLayout string) (input.Batch, error) {
 	actions := make([]input.Action, len(in.Actions))
 	for index, action := range in.Actions {
 		if action.DurationMS < 0 || action.DurationMS > int64((1<<63-1)/time.Millisecond) {
@@ -483,6 +528,16 @@ func inputBatch(in runActionsInput) (input.Batch, error) {
 			Type: action.Type, X: action.X, Y: action.Y, Button: action.Button,
 			Path: slices.Clone(action.Path), DeltaX: action.DeltaX, DeltaY: action.DeltaY,
 			Keys: slices.Clone(action.Keys), Text: action.Text, Duration: time.Duration(action.DurationMS) * time.Millisecond,
+		}
+		if action.Layout != "" && action.Type != input.ActionTypeText {
+			return input.Batch{}, fmt.Errorf("invalid_argument: action %d: layout is accepted only by type actions", index)
+		}
+		if action.Type == input.ActionTypeText {
+			layout, err := input.EffectiveLayout(action.Layout, defaultLayout)
+			if err != nil {
+				return input.Batch{}, fmt.Errorf("invalid_argument: action %d: %w", index, err)
+			}
+			actions[index].Layout = layout
 		}
 	}
 	batch := input.Batch{Actions: actions}
@@ -545,6 +600,8 @@ func publicAutomationError(err error) error {
 		return fmt.Errorf("invalid_argument: %w", input.ErrUnknownKey)
 	case errors.Is(err, input.ErrUnsupportedText):
 		return fmt.Errorf("invalid_argument: %w", input.ErrUnsupportedText)
+	case errors.Is(err, input.ErrUnknownLayout):
+		return fmt.Errorf("invalid_argument: %w", input.ErrUnknownLayout)
 	case errors.Is(err, input.ErrNeutralization):
 		return fmt.Errorf("unavailable: %w", input.ErrNeutralization)
 	case errors.Is(err, jetkvm.ErrSessionClosed), errors.Is(err, jetkvm.ErrSessionReplaced):

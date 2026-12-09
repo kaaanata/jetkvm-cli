@@ -254,7 +254,7 @@ The MCP server uses closed input and output schemas and structured content. Curr
 | `jetkvm_capture_screen` | observe | Capture the screen using the same observation contract |
 | `jetkvm_key_press` | input | Press and release one validated key |
 | `jetkvm_key_combo` | input | Press and release one bounded chord |
-| `jetkvm_type_text` | input | Type validated US-layout text |
+| `jetkvm_type_text` | input | Type validated text for the selected keyboard layout (`us`, `it`, `it-mac`) |
 | `jetkvm_pointer_click` | input | Click a point bound to a fresh observation |
 | `jetkvm_pointer_move` | input | Move to an observation-bound point |
 | `jetkvm_pointer_double_click` | input | Double-click an observation-bound point |
@@ -302,7 +302,12 @@ Text confirmation policy when `confirmation.required` is enabled:
 - more than 4096 scalar values: reject;
 - text followed by a commit key, function key, or sensitive modifier chord requires confirmation regardless of length.
 
-The implementation currently supports a fully prevalidated US keyboard layout. Unsupported characters are rejected before the first HID report, preventing partial text caused by late layout failure.
+Text is compiled for one keyboard layout: `us` (default), `it` (Italian, Windows and Linux, ISO) or `it-mac` (macOS "Italiano" input source). The CLI flag and `JETKVM_KEYBOARD_LAYOUT` accept any case; the MCP `layout` enum is lowercase. A rune reachable at several positions uses the lowest modifier level: none, Shift (0x02), AltGr (0x40, right Alt; Option on macOS), Shift+AltGr (0x42). A character that a layout makes only through a dead key is not typeable. Key-name chords keep US-position names and ignore the layout.
+
+- `it` comes from the JetKVM firmware table `ui/src/keyboardLayouts/it_IT.ts` at jetkvm/kvm `release/0.5.11`. It has no `` ` `` or `~`.
+- `it-mac` was measured on macOS 26 by typing every key at every level into Terminal and reading it back. The accents Option+8, Option+U and Option+N are dead keys and are rejected.
+
+The layout is a field of the `type` action (`layout` in `jetkvm_type_text`, in batch `type` actions, in `jetkvm input type --layout` and in batch JSON), valid only there. When the caller omits it, the adapter uses the default from `JETKVM_KEYBOARD_LAYOUT`, else `us`. The executable reads and validates that variable once at startup and passes the default to the CLI and MCP adapters; an invalid value stops startup with an error that names the variable, never a fallback. The adapter writes the effective layout into the action before confirmation planning, so operation digests and confirmations bind it, and the human confirmation names it. `us` is stored as an empty `layout`, so the digest of a US text action is identical to one built without the field; only `it` and `it-mac` are written. An unsupported character, or an unknown layout, is rejected before the first HID report, preventing partial text caused by late layout failure.
 
 ## 11. Confirmation authority
 

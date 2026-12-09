@@ -50,6 +50,8 @@ For input, `--file` implies post-action capture. `--observe-after` requires `--f
 5. Inspect the operation receipt. Stop on ambiguity or a non-retry-safe result.
 6. Close the owned control handle when finished.
 
+For `jetkvm_type_text` and `type` actions in `jetkvm_run_actions`, pass `layout` (`us`, `it` or `it-mac`) that matches the keyboard layout active on the target host. If it is omitted, the server uses `JETKVM_KEYBOARD_LAYOUT`, else `us`. A wrong layout types wrong characters without an error. Characters that the layout cannot type, including dead-key accents, are rejected before any key is sent. Key names in chords stay US positions.
+
 Opening control may trigger confirmation because it can displace another session. HTTP status needs no control handle; a requested screenshot does require a video session and must disclose that takeover effect.
 
 ## Bounded multi-step input
