@@ -122,6 +122,7 @@ func TestVideoReadinessUsesFirmwareStates(t *testing.T) {
 		{"asleep", `{"supported":true,"enabled":true}`, `{}`, ErrVideoSleeping},
 		{"no signal", `{"supported":true,"enabled":false}`, `{"ready":false,"error":"no_signal"}`, ErrVideoNoSignal},
 		{"ready", `{"supported":true,"enabled":false}`, `{"ready":true}`, nil},
+		{"guest video while HDMI sleeps", `{"supported":true,"enabled":true}`, `{"ready":true,"source":"guest"}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &readinessProtocol{sleep: tc.sleep, signal: tc.signal}
