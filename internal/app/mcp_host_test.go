@@ -51,7 +51,7 @@ func TestMCPBootstrapAndActivationOnSameConnection(t *testing.T) {
 	}))
 	defer device.Close()
 	path := filepath.Join(t.TempDir(), "config.json")
-	h, err := NewMCPHost(t.Context(), path, "test")
+	h, err := NewMCPHost(t.Context(), path, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestMCPInvalidConfigDoesNotBecomeBootstrap(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"foreign":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if h, err := NewMCPHost(t.Context(), path, "test"); err == nil {
+	if h, err := NewMCPHost(t.Context(), path, "test", ""); err == nil {
 		_ = h.Close()
 		t.Fatal("invalid config became writable bootstrap")
 	}
@@ -254,7 +254,7 @@ func TestConfigurationActivationDoesNotDrainActiveControls(t *testing.T) {
 	if _, err := service.Connect(t.Context(), onboarding.Request{Address: device.URL, AllowHTTP: true}, onboarding.Secret{}); err != nil {
 		t.Fatal(err)
 	}
-	h, err := NewMCPHost(t.Context(), path, "test")
+	h, err := NewMCPHost(t.Context(), path, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

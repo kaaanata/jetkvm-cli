@@ -128,6 +128,10 @@ Every operation targets a stable hardware identity. Friendly aliases improve erg
 
 Run `jetkvm help` or `jetkvm <command> --help` for the complete command reference.
 
+### Typing on a non-US host
+
+Typed text follows the keyboard layout active on the target host: `us` (default), `it` (Italian, Windows and Linux) or `it-mac` (macOS "Italiano"). Select it per call with `jetkvm input type <device> --layout it-mac --text '...'`, with `"layout"` in batch JSON `type` actions, or with the optional `layout` argument of `jetkvm_type_text` and `jetkvm_run_actions`. Set `JETKVM_KEYBOARD_LAYOUT` to change the default for omitted layouts; an invalid value stops `jetkvm` at startup. Characters that need a dead key are rejected before any key is sent. The `it-mac` table was measured with macOS treating the JetKVM as an ISO keyboard; if macOS classifies it as ANSI, the keys left of `1` and left of `Z` swap. Key-name chords keep US key positions.
+
 ## Safety
 
 - Devices must be explicitly configured, exposed, and authorized.

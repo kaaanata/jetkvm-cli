@@ -95,3 +95,31 @@ func FuzzCompileCoordinate(f *testing.F) {
 		}
 	})
 }
+
+func TestLayoutFieldIsOnlyValidOnTypeActions(t *testing.T) {
+	t.Parallel()
+	for _, action := range []Action{
+		{Type: ActionWait, Duration: 1, Layout: "it"},
+		{Type: ActionKeypress, Keys: []string{"A"}, Layout: "it"},
+		{Type: ActionScreenshot, Layout: "it"},
+		{Type: ActionTypeText, Text: "a", Layout: "IT"},
+		{Type: ActionTypeText, Text: "a", Layout: " it"},
+		{Type: ActionTypeText, Text: "a", Layout: "us"},
+	} {
+		if err := validateFields(action); !errors.Is(err, ErrInvalidAction) {
+			t.Errorf("validateFields(%+v) = %v", action, err)
+		}
+	}
+	for _, layout := range []string{"", "it", "it-mac"} {
+		if err := validateFields(Action{Type: ActionTypeText, Text: "a", Layout: layout}); err != nil {
+			t.Errorf("validateFields(layout %q) = %v", layout, err)
+		}
+	}
+	item, _, err := compileAction(Action{Type: ActionTypeText, Text: "@", Layout: "it"}, DefaultLimits(), nil, 0, time.Time{})
+	if err != nil || len(item.text) != 1 || item.text[0] != (Keystroke{Modifier: 0x40, Key: 0x33}) {
+		t.Fatalf("compileAction(it) = %+v, %v", item, err)
+	}
+	if _, _, err := compileAction(Action{Type: ActionTypeText, Text: "a", Layout: "xx"}, DefaultLimits(), nil, 0, time.Time{}); !errors.Is(err, ErrUnknownLayout) {
+		t.Fatalf("unknown layout error = %v", err)
+	}
+}

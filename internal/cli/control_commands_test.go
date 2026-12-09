@@ -101,6 +101,74 @@ func TestDangerousActionsRequireActionTimeConfirmation(t *testing.T) {
 	})
 }
 
+func TestInputTypeResolvesEffectiveLayoutBeforePlanning(t *testing.T) {
+	for _, tc := range []struct {
+		name, defaultLayout string
+		args                []string
+		want                string
+	}{
+		{"default", "", nil, ""},
+		{"flag", "", []string{"--layout=IT-Mac"}, "it-mac"},
+		{"deployment default", "it", nil, "it"},
+		{"flag wins", "it", []string{"--layout=us"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := newFakeAutomation()
+			_, stderr, app := newControlTestApp(t, false, service, nil)
+			app.deps.KeyboardLayout = tc.defaultLayout
+			args := append([]string{"input", "type", "lab", "--text=a", "--handle=ctl_test", "--generation=7"}, tc.args...)
+			if code := app.Execute(t.Context(), args); code != ExitOK {
+				t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+			}
+			if got := service.actions.Batch.Actions[0].Layout; got != tc.want {
+				t.Fatalf("layout = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInputTypeRejectsInvalidLayoutBeforeAnyCall(t *testing.T) {
+	service := newFakeAutomation()
+	_, stderr, app := newControlTestApp(t, false, service, nil)
+	code := app.Execute(t.Context(), []string{"input", "type", "lab", "--text=a", "--handle=ctl_test", "--generation=7", "--layout=de"})
+	if code != ExitUsage || service.runCalls != 0 || !strings.Contains(stderr.String(), `"kind": "invalid_argument"`) {
+		t.Fatalf("exit=%d calls=%d stderr=%q", code, service.runCalls, stderr.String())
+	}
+}
+
+func TestInputRunAcceptsLayoutOnlyOnTypeActions(t *testing.T) {
+	service := newFakeAutomation()
+	_, stderr, app := newControlTestApp(t, false, service, nil)
+	code := app.Execute(t.Context(), []string{"input", "run", "lab", "--handle=ctl_test", "--generation=7",
+		`--actions-json=[{"type":"type","text":"a","layout":"it"},{"type":"type","text":"b"},{"type":"keypress","keys":["A"]}]`})
+	if code != ExitOK {
+		t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+	}
+	actions := service.actions.Batch.Actions
+	if actions[0].Layout != "it" || actions[1].Layout != "" || actions[2].Layout != "" {
+		t.Fatalf("layouts = %q/%q/%q", actions[0].Layout, actions[1].Layout, actions[2].Layout)
+	}
+
+	service = newFakeAutomation()
+	_, stderr, app = newControlTestApp(t, false, service, nil)
+	code = app.Execute(t.Context(), []string{"input", "run", "lab", "--handle=ctl_test", "--generation=7",
+		`--actions-json=[{"type":"keypress","keys":["ENTER"],"layout":"it"}]`})
+	if code != ExitUsage || service.runCalls != 0 || !strings.Contains(stderr.String(), `"kind": "invalid_argument"`) {
+		t.Fatalf("exit=%d calls=%d stderr=%q", code, service.runCalls, stderr.String())
+	}
+}
+
+func TestInputSummaryShowsLayout(t *testing.T) {
+	summary := inputSummary([]input.Action{
+		{Type: input.ActionTypeText, Text: "abc", Layout: "it-mac"},
+		{Type: input.ActionTypeText, Text: "d"},
+		{Type: input.ActionKeypress, Keys: []string{"ENTER"}},
+	})
+	if !strings.Contains(summary, "4 typed character(s)") || !strings.Contains(summary, "keyboard layout it-mac, us") {
+		t.Fatalf("summary = %q", summary)
+	}
+}
+
 func newControlTestApp(t *testing.T, terminal bool, automationService AutomationService, issuer ConfirmationIssuer) (*strings.Builder, *strings.Builder, *App) {
 	t.Helper()
 	stdout := new(strings.Builder)
