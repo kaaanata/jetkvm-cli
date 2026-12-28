@@ -108,7 +108,7 @@ func TestObservationAndPartialActionImagesSurviveSDK(t *testing.T) {
 }
 
 func TestPointerBindingUsesOnlyObservationID(t *testing.T) {
-	batch, err := inputBatch(runActionsInput{controlRefInput: controlRefInput{ExpectedGeneration: 7}, ObservationID: "obs-owned", FrameWidth: 999, FrameHeight: 999, Actions: []actionInput{{Type: input.ActionMove}}})
+	batch, err := inputBatch(runActionsInput{controlRefInput: controlRefInput{ExpectedGeneration: 7}, ObservationID: "obs-owned", FrameWidth: 999, FrameHeight: 999, Actions: []actionInput{{Type: input.ActionMove}}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

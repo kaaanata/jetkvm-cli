@@ -172,6 +172,8 @@ type Dependencies struct {
 	MCPLoader     func(context.Context, string) (MCPServer, func() error, error)
 	OpenBrowser   func(context.Context, string) error
 	InputTerminal func(io.Reader) bool
+	// KeyboardLayout is the validated default layout of type actions.
+	KeyboardLayout string
 }
 
 // App owns one configured command tree and its output policy.

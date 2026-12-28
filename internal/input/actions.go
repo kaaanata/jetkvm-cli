@@ -70,6 +70,7 @@ type Action struct {
 	DeltaY   int           `json:"delta_y,omitzero"`
 	Keys     []string      `json:"keys,omitempty"`
 	Text     string        `json:"text,omitempty"`
+	Layout   string        `json:"layout,omitempty"`
 	Duration time.Duration `json:"duration,omitzero"`
 }
 
@@ -226,7 +227,7 @@ func compileAction(action Action, limits Limits, binding *ObservationBinding, ge
 		}
 		return item, limits.KeyHold + limits.InterKey, nil
 	case ActionTypeText:
-		strokes, err := CompileText(action.Text)
+		strokes, err := CompileText(action.Text, action.Layout)
 		if err != nil {
 			return compiledAction{}, 0, err
 		}
@@ -276,8 +277,18 @@ func validateFields(action Action) error {
 	default:
 		return fmt.Errorf("%w: unknown action type %q", ErrInvalidAction, action.Type)
 	}
-	if invalid {
+	if invalid || action.Layout != "" && action.Type != ActionTypeText {
 		return fmt.Errorf("%w: action %q contains fields from another action type", ErrInvalidAction, action.Type)
+	}
+	if action.Layout != "" {
+		// Adapters store the effective layout in canonical form; "us" is empty.
+		name, err := NormalizeLayout(action.Layout)
+		if err != nil {
+			return err
+		}
+		if name != action.Layout || name == DefaultLayout {
+			return fmt.Errorf("%w: layout must be empty or a canonical non-default name, not %q", ErrInvalidAction, action.Layout)
+		}
 	}
 	return nil
 }

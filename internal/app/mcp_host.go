@@ -24,14 +24,15 @@ type MCPHost struct {
 	protocol      *mcp.Server
 	browser       *onboarding.Browser
 	path, version string
+	layout        string
 	closed        bool
 	closeOnce     sync.Once
 	closeErr      error
 }
 
-func NewMCPHost(ctx context.Context, path, version string) (*MCPHost, error) {
-	h := &MCPHost{path: path, version: version}
-	runtime, err := Load(ctx, path, version)
+func NewMCPHost(ctx context.Context, path, version, keyboardLayout string) (*MCPHost, error) {
+	h := &MCPHost{path: path, version: version, layout: keyboardLayout}
+	runtime, err := Load(ctx, path, version, keyboardLayout)
 	if err != nil && !errors.Is(err, config.ErrMissing) {
 		return nil, err
 	}
@@ -166,7 +167,7 @@ func (h *MCPHost) reconcile(ctx context.Context) error {
 }
 
 func (h *MCPHost) activate(ctx context.Context) error {
-	next, err := Load(ctx, h.path, h.version)
+	next, err := Load(ctx, h.path, h.version, h.layout)
 	if err != nil {
 		return errors.Join(onboarding.ErrActivation, err)
 	}

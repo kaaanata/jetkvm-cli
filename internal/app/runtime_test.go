@@ -60,7 +60,7 @@ func TestLoadBuildsSharedHTTPRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runtime, err := Load(t.Context(), path, "test")
+	runtime, err := Load(t.Context(), path, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

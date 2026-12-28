@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/kaaanata/jetkvm-cli/internal/app"
 	"github.com/kaaanata/jetkvm-cli/internal/buildinfo"
 	"github.com/kaaanata/jetkvm-cli/internal/cli"
+	"github.com/kaaanata/jetkvm-cli/internal/input"
 	"github.com/kaaanata/jetkvm-cli/internal/mcpserver"
 	"github.com/kaaanata/jetkvm-cli/internal/terminal"
 )
@@ -41,6 +43,11 @@ func run(args []string) int {
 	if !terminal.New(os.Stderr, terminal.IsTerminal(os.Stderr)).Styled {
 		logger.SetColorProfile(colorprofile.NoTTY)
 	}
+	keyboardLayout, err := keyboardLayoutFromEnvironment(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "jetkvm:", err)
+		return cli.ExitUsage
+	}
 	build := buildinfo.Current()
 	application := cli.New(cli.Dependencies{
 		Version:     build,
@@ -50,14 +57,14 @@ func run(args []string) int {
 		Updater:     newLazyUpdateService(build),
 		OpenBrowser: openSetupBrowser,
 		MCPLoader: func(ctx context.Context, path string) (cli.MCPServer, func() error, error) {
-			host, err := app.NewMCPHost(ctx, path, build.Version)
+			host, err := app.NewMCPHost(ctx, path, build.Version, keyboardLayout)
 			if err != nil {
 				return nil, nil, err
 			}
 			return &mcpRunner{server: host, logger: logger}, host.Close, nil
 		},
 		Loader: cli.RuntimeLoaderFunc(func(ctx context.Context, path string) (cli.Runtime, error) {
-			runtime, err := app.Load(ctx, path, build.Version)
+			runtime, err := app.Load(ctx, path, build.Version, keyboardLayout)
 			if err != nil {
 				return cli.Runtime{}, err
 			}
@@ -71,8 +78,19 @@ func run(args []string) int {
 				Close:         runtime.Close,
 			}, nil
 		}),
+		KeyboardLayout: keyboardLayout,
 	})
 	return application.Execute(ctx, args)
+}
+
+// keyboardLayoutFromEnvironment validates JETKVM_KEYBOARD_LAYOUT once at
+// startup. An invalid value is an error, never a fallback.
+func keyboardLayoutFromEnvironment(getenv func(string) string) (string, error) {
+	layout, err := input.EffectiveLayout("", getenv(input.LayoutEnvironment))
+	if err != nil {
+		return "", fmt.Errorf("invalid %s: %w", input.LayoutEnvironment, err)
+	}
+	return layout, nil
 }
 
 func defaultConfigPath() string {

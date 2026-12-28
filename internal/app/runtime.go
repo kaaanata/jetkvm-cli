@@ -48,7 +48,7 @@ const runtimeDrainTimeout = 10 * time.Second
 
 // Load validates the complete configuration and constructs all authoritative
 // services before publishing the runtime to any command or MCP handler.
-func Load(ctx context.Context, path, version string) (_ *Runtime, err error) {
+func Load(ctx context.Context, path, version, keyboardLayout string) (_ *Runtime, err error) {
 	cfg, revision, err := config.LoadSnapshot(path)
 	if err != nil {
 		return nil, err
@@ -174,6 +174,7 @@ func Load(ctx context.Context, path, version string) (_ *Runtime, err error) {
 	applicationAutomation := newAutomationService(automationService, cfg)
 	mcp, err := mcpserver.New(authorized, mcpserver.Options{
 		Version:            version,
+		KeyboardLayout:     keyboardLayout,
 		DecoderAvailable:   video.EmbeddedDecoder().Available(),
 		AllowedTools:       allowedTools,
 		Automation:         applicationAutomation,

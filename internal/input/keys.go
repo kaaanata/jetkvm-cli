@@ -12,7 +12,8 @@ const MaxTextRunes = 4096
 
 var (
 	ErrUnknownKey      = errors.New("unknown key")
-	ErrUnsupportedText = errors.New("text contains a character unsupported by the US keyboard layout")
+	ErrUnsupportedText = errors.New("text contains a character unsupported by the keyboard layout")
+	ErrUnknownLayout   = errors.New("unknown keyboard layout")
 )
 
 type Keystroke struct {
@@ -86,9 +87,14 @@ func CompileKeyCombo(names []string) (modifier byte, keys []byte, err error) {
 	return seenModifiers, slices.Clone(keys), nil
 }
 
-// CompileText completely validates and translates printable US-layout text.
-// It returns no partial result when any rune is unsupported.
-func CompileText(text string) ([]Keystroke, error) {
+// CompileText completely validates and translates printable text for the named
+// keyboard layout. An empty layout means "us". It returns no partial result when
+// any rune is unsupported.
+func CompileText(text, layout string) ([]Keystroke, error) {
+	name, err := NormalizeLayout(layout)
+	if err != nil {
+		return nil, err
+	}
 	if !utf8.ValidString(text) {
 		return nil, fmt.Errorf("%w: invalid UTF-8", ErrUnsupportedText)
 	}
@@ -96,11 +102,12 @@ func CompileText(text string) ([]Keystroke, error) {
 	if count == 0 || count > MaxTextRunes {
 		return nil, fmt.Errorf("%w: text length must be within 1..%d runes", ErrUnsupportedText, MaxTextRunes)
 	}
+	table := layouts[name]
 	strokes := make([]Keystroke, 0, count)
 	for _, value := range text {
-		stroke, ok := usRune(value)
+		stroke, ok := table[value]
 		if !ok {
-			return nil, fmt.Errorf("%w: U+%04X", ErrUnsupportedText, value)
+			return nil, fmt.Errorf("%w: layout %q cannot type U+%04X", ErrUnsupportedText, name, value)
 		}
 		strokes = append(strokes, stroke)
 	}

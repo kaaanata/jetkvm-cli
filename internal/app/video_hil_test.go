@@ -87,7 +87,7 @@ func TestHILVisualCLI(t *testing.T) {
 			} else {
 				application := cli.New(cli.Dependencies{Stdout: &stdout, Stderr: &stderr, ConfigPath: configPath,
 					Loader: cli.RuntimeLoaderFunc(func(ctx context.Context, path string) (cli.Runtime, error) {
-						runtime, err := Load(ctx, path, "hil")
+						runtime, err := Load(ctx, path, "hil", "")
 						if err != nil {
 							return cli.Runtime{}, err
 						}
@@ -152,7 +152,7 @@ func testHILMCP(t *testing.T, path, deviceID string, inputEnabled bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	runtime, err := Load(ctx, path, "hil")
+	runtime, err := Load(ctx, path, "hil", "")
 	if err != nil {
 		t.Fatal(err)
 	}

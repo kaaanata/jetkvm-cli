@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -839,5 +840,29 @@ func TestSecondaryConfirmationDisabledPreservesExecutionBoundaries(t *testing.T)
 	}
 	if _, err := service.OpenControl(t.Context(), open); !errors.Is(err, domain.ErrTakeoverDisabled) {
 		t.Fatalf("takeover denial = %v", err)
+	}
+}
+
+func TestCanonicalRunActionsBindsTextLayout(t *testing.T) {
+	canonical := func(layout string) []byte {
+		data, err := canonicalRunActions(RunActionsRequest{
+			DeviceID: "device-1",
+			Batch:    input.Batch{Actions: []input.Action{{Type: input.ActionTypeText, Text: "@", Layout: layout}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if bytes.Equal(canonical("it"), canonical("it-mac")) || bytes.Equal(canonical(""), canonical("it")) {
+		t.Fatal("layout is not part of the operation digest input")
+	}
+	// A US text action must keep the digest input of releases without layouts.
+	us, err := input.EffectiveLayout("us", "it-mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(canonical(us), canonical("")) || bytes.Contains(canonical(us), []byte("layout")) {
+		t.Fatalf("us action changed the canonical form: %s", canonical(us))
 	}
 }

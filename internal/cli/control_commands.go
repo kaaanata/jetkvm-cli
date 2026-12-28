@@ -285,11 +285,11 @@ func (a *App) newInputKeyCommand() *cobra.Command {
 
 func (a *App) newInputTypeCommand() *cobra.Command {
 	flags := new(boundFlags)
-	var text string
+	var text, layout string
 	var fromStdin bool
 	command := &cobra.Command{
 		Use:   "type <device>",
-		Short: "Type fully prevalidated US-layout text",
+		Short: "Type fully prevalidated text for a keyboard layout",
 		Args:  exactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			if command.Flags().Changed("text") == fromStdin {
@@ -303,12 +303,13 @@ func (a *App) newInputTypeCommand() *cobra.Command {
 					return err
 				}
 			}
-			action := input.Action{Type: input.ActionTypeText, Text: value}
+			action := input.Action{Type: input.ActionTypeText, Text: value, Layout: layout}
 			return a.runInputActions(command, args[0], *flags, []input.Action{action}, nil, inputConfirmation(action))
 		},
 	}
 	flags.addOperation(command)
-	command.Flags().StringVar(&text, "text", "", "printable US-layout text (visible in process arguments)")
+	command.Flags().StringVar(&layout, "layout", "", "keyboard layout active on the target ("+strings.Join(input.LayoutNames(), ", ")+"); default $"+input.LayoutEnvironment+", else us")
+	command.Flags().StringVar(&text, "text", "", "printable text for the layout (visible in process arguments)")
 	command.Flags().BoolVar(&fromStdin, "text-stdin", false, "read text from stdin without trimming")
 	return command
 }
@@ -635,6 +636,10 @@ func (a *App) boundOperation(ctx context.Context, selector string, flags boundFl
 }
 
 func (a *App) runInputActions(command *cobra.Command, selector string, flags boundFlags, actions []input.Action, observation *input.ObservationBinding, _ confirmationRisk) error {
+	actions, err := withEffectiveLayouts(actions, a.deps.KeyboardLayout)
+	if err != nil {
+		return usageError(err)
+	}
 	observeAfter, _ := command.Flags().GetBool("observe-after")
 	file, _ := command.Flags().GetString("file")
 	includeImage, _ := command.Flags().GetBool("image-base64")
@@ -801,15 +806,37 @@ func normalizeKey(key string) string {
 	return replacer.Replace(strings.ToUpper(strings.TrimSpace(key)))
 }
 
+// withEffectiveLayouts returns a copy of actions in which every type action
+// carries its effective layout, so that digests and confirmations bind it.
+func withEffectiveLayouts(actions []input.Action, defaultLayout string) ([]input.Action, error) {
+	resolved := slices.Clone(actions)
+	for index, action := range resolved {
+		if action.Type != input.ActionTypeText {
+			continue
+		}
+		layout, err := input.EffectiveLayout(action.Layout, defaultLayout)
+		if err != nil {
+			return nil, fmt.Errorf("action %d: %w", index, err)
+		}
+		resolved[index].Layout = layout
+	}
+	return resolved, nil
+}
+
 func inputSummary(actions []input.Action) string {
 	runes := 0
+	var layouts []string
 	for _, action := range actions {
 		if action.Type == input.ActionTypeText {
 			runes += utf8.RuneCountInString(action.Text)
+			if layout := input.DisplayLayout(action.Layout); !slices.Contains(layouts, layout) {
+				layouts = append(layouts, layout)
+			}
 		}
 	}
 	if runes > 0 {
-		return fmt.Sprintf("execute %d input action(s), including %d typed character(s)", len(actions), runes)
+		slices.Sort(layouts)
+		return fmt.Sprintf("execute %d input action(s), including %d typed character(s) with keyboard layout %s", len(actions), runes, strings.Join(layouts, ", "))
 	}
 	return fmt.Sprintf("execute %d input action(s)", len(actions))
 }
@@ -878,6 +905,7 @@ type actionJSON struct {
 	DeltaY     *int             `json:"delta_y,omitempty"`
 	Keys       []string         `json:"keys,omitempty"`
 	Text       *string          `json:"text,omitempty"`
+	Layout     string           `json:"layout,omitempty"`
 	DurationMS *int64           `json:"duration_ms,omitempty"`
 }
 
@@ -905,6 +933,9 @@ func decodeActions(data []byte) ([]input.Action, bool, error) {
 func (a actionJSON) action() (input.Action, bool, error) {
 	result := input.Action{Type: a.Type, Button: input.Button(a.Button), Path: slices.Clone(a.Path), Keys: slices.Clone(a.Keys)}
 	coordinate := false
+	if a.Layout != "" && a.Type != input.ActionTypeText {
+		return input.Action{}, false, errors.New("layout is accepted only by type")
+	}
 	switch a.Type {
 	case input.ActionMove, input.ActionClick, input.ActionDoubleClick:
 		if a.X == nil || a.Y == nil || a.DeltaX != nil || a.DeltaY != nil || len(a.Path) > 0 || len(a.Keys) > 0 || a.Text != nil || a.DurationMS != nil {
@@ -935,9 +966,9 @@ func (a actionJSON) action() (input.Action, bool, error) {
 		}
 	case input.ActionTypeText:
 		if a.Text == nil || a.X != nil || a.Y != nil || a.Button != "" || len(a.Path) > 0 || a.DeltaX != nil || a.DeltaY != nil || len(a.Keys) > 0 || a.DurationMS != nil {
-			return input.Action{}, false, errors.New("type requires only text")
+			return input.Action{}, false, errors.New("type requires only text and optional layout")
 		}
-		result.Text = *a.Text
+		result.Text, result.Layout = *a.Text, a.Layout
 	case input.ActionWait:
 		if a.DurationMS == nil || a.X != nil || a.Y != nil || a.Button != "" || len(a.Path) > 0 || a.DeltaX != nil || a.DeltaY != nil || len(a.Keys) > 0 || a.Text != nil {
 			return input.Action{}, false, errors.New("wait requires only duration_ms")

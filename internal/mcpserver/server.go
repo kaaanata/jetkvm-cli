@@ -6,12 +6,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"time"
 
 	"github.com/kaaanata/jetkvm-cli/internal/automation"
 	"github.com/kaaanata/jetkvm-cli/internal/control"
 	"github.com/kaaanata/jetkvm-cli/internal/domain"
+	"github.com/kaaanata/jetkvm-cli/internal/input"
 	"github.com/kaaanata/jetkvm-cli/internal/operation"
 	"github.com/kaaanata/jetkvm-cli/internal/policy"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +35,7 @@ type Options struct {
 	Scope              policy.Scope
 	DecoderAvailable   bool
 	Setup              SetupService
+	KeyboardLayout     string // default layout of type actions; empty means "us"
 }
 
 // AutomationService is the sole control-plane dependency of MCP handlers.
@@ -66,6 +69,7 @@ type Server struct {
 	scope        policy.Scope
 	decoder      bool
 	setup        SetupService
+	typeLayout   string // Action.Layout form: empty means "us"
 }
 
 // New constructs an MCP adapter. It performs all configuration validation that
@@ -75,6 +79,10 @@ func New(devices domain.DeviceService, options Options) (*Server, error) {
 		return nil, errors.New("mcpserver: nil device service")
 	}
 
+	layout, err := input.EffectiveLayout("", options.KeyboardLayout)
+	if err != nil {
+		return nil, fmt.Errorf("mcpserver: %w", err)
+	}
 	return &Server{
 		devices:      devices,
 		name:         cmp.Or(options.Name, defaultServerName),
@@ -87,6 +95,7 @@ func New(devices domain.DeviceService, options Options) (*Server, error) {
 		scope:        options.Scope,
 		decoder:      options.DecoderAvailable,
 		setup:        options.Setup,
+		typeLayout:   layout,
 	}, nil
 }
 
