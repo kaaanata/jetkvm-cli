@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/kaaanata/jetkvm-cli/compare/v1.0.13...v1.1.0) (2026-12-28)
+
+
+### Features
+
+* add italian keyboard layouts to text input ([#39](https://github.com/kaaanata/jetkvm-cli/issues/39)) ([2f4055b](https://github.com/kaaanata/jetkvm-cli/commit/2f4055bfc55fbd98a7a976368c68178c074772d4))
+
+
+### Bug Fixes
+
+* **video:** trust a ready source over hdmi sleep mode ([#38](https://github.com/kaaanata/jetkvm-cli/issues/38)) ([81e76c0](https://github.com/kaaanata/jetkvm-cli/commit/81e76c0d0149c46d4c35fc5e168a5d02a29ee89b))
+
 ## [1.0.13](https://github.com/kaaanata/jetkvm-cli/compare/v1.0.12...v1.0.13) (2026-11-23)
 
 
